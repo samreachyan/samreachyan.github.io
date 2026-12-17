@@ -67,11 +67,12 @@ app/                 App Router pages, metadata, sitemap/robots
   blog/              Blog index, pagination, post pages
   tags/              Tag index, per-tag lists and pagination
   about/ projects/   Static pages
-components/          Header, Footer, MDX components, Mermaid, theme switch, search
+components/          Header, Footer, inline Logo, MDX components, Mermaid, theme switch, search
 layouts/             PostLayout, ListLayoutWithTags, AuthorLayout
 data/                Site metadata, nav links, projects, author MDX, blog MDX
 lib/                 Small shared helpers (published-post filtering)
-scripts/             Post-build RSS generation, CSP meta hoisting, static-export verification
+scripts/             Post-build RSS generation, CSP meta hoisting, static-export verification, start guard
+patches/             patch-package patch: Contentlayer OTel 2.x compatibility (applied on install)
 public/              Static assets (images, favicons) — generated feeds/search index are gitignored
 contentlayer.config.ts  Content schema, MDX pipeline, tag counts, search index
 next.config.js       Next.js config, security headers, CSP (server deployments)
@@ -102,6 +103,7 @@ The repository is a user site (`samreachyan.github.io`), so `configure-pages` re
 ## Maintenance
 
 - Dependency updates: Dependabot (`.github/dependabot.yml`) opens weekly PRs for GitHub Actions and npm packages against `develop`; PR CI runs `npm run lint`, `npm run typecheck`, the export build + verification, and Dependency review.
+- **Dependency security: `npm audit` reports 0 vulnerabilities.** Several transitive dependencies are pinned to patched versions through `package.json` `overrides` (`zod` 4, OpenTelemetry 2.x, PostCSS 8.5.35, `js-yaml`, `uuid`, `toml`, `glob`, `katex`, ...). `postinstall` runs `patch-package` to apply `patches/@contentlayer2+utils+0.5.5.patch`, which adapts Contentlayer2's optional OpenTelemetry tracing to OTel 2.x. Do not install with `--ignore-scripts` (the patch would not be applied); if you do, run `npx patch-package` before building. Contentlayer telemetry (`CL_OTEL`) is not supported by this setup; ignore any Dependabot PR that tries to bump the overridden OpenTelemetry packages.
 - Review notes and verification screenshots live in `docs/` on the local checkout and are gitignored (`docs/PROJECT_REVIEW.md`, `docs/security-review.md`, `docs/verification/`). Remove `docs/` from `.gitignore` if you want to commit them.
 
 ## Credits and license
