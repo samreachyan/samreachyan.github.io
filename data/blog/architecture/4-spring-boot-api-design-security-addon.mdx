@@ -1,0 +1,2062 @@
+---
+title: '4 - Spring Boot API Design Template (Enterprise Grade) - Add-on'
+date: '2026-05-11'
+tags: ['architecture', 'java', 'spring-boot']
+draft: false
+summary: 'Enterprise Spring Boot security add-on covering JWT authentication, rate limiting, distributed tracing, contract testing, API gateway, health checks, and caching'
+authors: ['default']
+---
+
+# Spring Boot API Design Template — Enterprise Security & Extensions Add-on
+
+This guide extends the [Spring Boot API Design Template](/blog/architecture/3-spring-boot-api-design-template) with production-grade security and operational features:
+
+- **JWT Authentication** with Spring Security & OAuth2 Resource Server
+- **Rate Limiting** with Bucket4j
+- **Distributed Tracing** with OpenTelemetry & Jaeger
+- **Contract Testing** with Spring Cloud Contract
+- **API Gateway** with Spring Cloud Gateway
+- **Health Checks** with Spring Boot Actuator
+- **Caching** with Spring Cache & Redis
+
+## Table of Contents
+
+- [1. JWT Authentication with Spring Security](#1-jwt-authentication-with-spring-security)
+  - [1.1 Maven Dependencies](#11-maven-dependencies)
+  - [1.2 Security Configuration](#12-security-configuration)
+  - [1.3 JWT Token Provider](#13-jwt-token-provider)
+  - [1.4 JWT Authentication Filter](#14-jwt-authentication-filter)
+  - [1.5 Auth Controller — Login & Register](#15-auth-controller--login--register)
+  - [1.6 Secured Controller Example](#16-secured-controller-example)
+- [2. Rate Limiting with Bucket4j](#2-rate-limiting-with-bucket4j)
+  - [2.1 Maven Dependencies](#21-maven-dependencies)
+  - [2.2 Rate Limiting Configuration](#22-rate-limiting-configuration)
+  - [2.3 Rate Limit Interceptor](#23-rate-limit-interceptor)
+  - [2.4 Rate Limit Headers](#24-rate-limit-headers)
+- [3. Distributed Tracing with OpenTelemetry](#3-distributed-tracing-with-opentelemetry)
+  - [3.1 Maven Dependencies](#31-maven-dependencies)
+  - [3.2 OpenTelemetry Configuration](#32-opentelemetry-configuration)
+  - [3.3 Tracing with Jaeger](#33-tracing-with-jaeger)
+  - [3.4 Docker Compose for Jaeger](#34-docker-compose-for-jaeger)
+- [4. Contract Testing with Spring Cloud Contract](#4-contract-testing-with-spring-cloud-contract)
+  - [4.1 Maven Dependencies](#41-maven-dependencies)
+  - [4.2 Contract Definition (Groovy)](#42-contract-definition-groovy)
+  - [4.3 Producer-Side Test](#43-producer-side-test)
+  - [4.4 Consumer-Side Test](#44-consumer-side-test)
+- [5. API Gateway with Spring Cloud Gateway](#5-api-gateway-with-spring-cloud-gateway)
+  - [5.1 Maven Dependencies](#51-maven-dependencies)
+  - [5.2 Gateway Configuration](#52-gateway-configuration)
+  - [5.3 Route Configuration](#53-route-configuration)
+  - [5.4 Gateway Filters](#54-gateway-filters)
+- [6. Health Checks with Spring Boot Actuator](#6-health-checks-with-spring-boot-actuator)
+  - [6.1 Maven Dependencies](#61-maven-dependencies)
+  - [6.2 Actuator Configuration](#62-actuator-configuration)
+  - [6.3 Custom Health Indicator](#63-custom-health-indicator)
+  - [6.4 Metrics with Micrometer & Prometheus](#64-metrics-with-micrometer--prometheus)
+- [7. Caching with Spring Cache & Redis](#7-caching-with-spring-cache--redis)
+  - [7.1 Maven Dependencies](#71-maven-dependencies)
+  - [7.2 Redis Configuration](#72-redis-configuration)
+  - [7.3 Caching in Service Layer](#73-caching-in-service-layer)
+  - [7.4 Cache Eviction Strategies](#74-cache-eviction-strategies)
+- [8. Complete application.yml](#8-complete-applicationyml)
+- [9. Docker Compose for All Services](#9-docker-compose-for-all-services)
+- [10. Conclusion](#10-conclusion)
+
+---
+
+## 1. JWT Authentication with Spring Security
+
+### 1.1 Maven Dependencies
+
+```xml
+<!-- Spring Security -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-security</artifactId>
+</dependency>
+
+<!-- OAuth2 Resource Server (JWT support) -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+</dependency>
+
+<!-- JJWT for JWT token generation/validation -->
+<dependency>
+    <groupId>io.jsonwebtoken</groupId>
+    <artifactId>jjwt-api</artifactId>
+    <version>0.12.6</version>
+</dependency>
+<dependency>
+    <groupId>io.jsonwebtoken</groupId>
+    <artifactId>jjwt-impl</artifactId>
+    <version>0.12.6</version>
+    <scope>runtime</scope>
+</dependency>
+<dependency>
+    <groupId>io.jsonwebtoken</groupId>
+    <artifactId>jjwt-jackson</artifactId>
+    <version>0.12.6</version>
+    <scope>runtime</scope>
+</dependency>
+```
+
+### 1.2 Security Configuration
+
+```java
+package com.enterprise.api.config;
+
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
+import java.util.UUID;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity(jsr250Enabled = true, securedEnabled = true)
+public class SecurityConfig {
+
+    /**
+     * Password encoder for hashing user passwords.
+     */
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    /**
+     * Security filter chain for API endpoints.
+     * - Stateless sessions (JWT)
+     * - Public endpoints: /api/v1/auth/**
+     * - All other endpoints require authentication
+     */
+    @Bean
+    @Order(1)
+    public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
+        http
+            .securityMatcher("/api/**")
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/v1/auth/**").permitAll()
+                .requestMatchers("/api/v1/public/**").permitAll()
+                .requestMatchers("/swagger-ui/**", "/api-docs/**").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                .anyRequest().authenticated()
+            )
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .jwt(Customizer.withDefaults())
+            )
+            .sessionManagement(session -> session
+                .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            )
+            .csrf(csrf -> csrf.disable())
+            .cors(Customizer.withDefaults());
+
+        return http.build();
+    }
+
+    /**
+     * RSA key pair for signing and verifying JWTs.
+     */
+    @Bean
+    public KeyPair keyPair() throws NoSuchAlgorithmException {
+        var generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        return generator.generateKeyPair();
+    }
+
+    /**
+     * JWT encoder for signing tokens.
+     */
+    @Bean
+    public JwtEncoder jwtEncoder(KeyPair keyPair) {
+        var rsaKey = new RSAKey.Builder((RSAPublicKey) keyPair.getPublic())
+                .privateKey((RSAPrivateKey) keyPair.getPrivate())
+                .keyID(UUID.randomUUID().toString())
+                .build();
+        JWKSource<SecurityContext> jwkSource = new ImmutableJWKSet<>(new JWKSet(rsaKey));
+        return new NimbusJwtEncoder(jwkSource);
+    }
+
+    /**
+     * JWT decoder for verifying tokens.
+     */
+    @Bean
+    public JwtDecoder jwtDecoder(KeyPair keyPair) {
+        return NimbusJwtDecoder.withPublicKey((RSAPublicKey) keyPair.getPublic()).build();
+    }
+}
+```
+
+### 1.3 JWT Token Provider
+
+```java
+package com.enterprise.api.auth;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.stream.Collectors;
+
+/**
+ * Service for generating JWT tokens.
+ * Tokens include user roles and have configurable expiration.
+ */
+@Service
+public class JwtTokenProvider {
+
+    private final JwtEncoder jwtEncoder;
+
+    public JwtTokenProvider(JwtEncoder jwtEncoder) {
+        this.jwtEncoder = jwtEncoder;
+    }
+
+    /**
+     * Generate an access token for the authenticated user.
+     *
+     * @param authentication the authenticated user's details
+     * @return a signed JWT token string
+     */
+    public String generateAccessToken(Authentication authentication) {
+        Instant now = Instant.now();
+        String scope = authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .collect(Collectors.joining(" "));
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("enterprise-api")
+                .issuedAt(now)
+                .expiresAt(now.plus(15, ChronoUnit.MINUTES))
+                .subject(authentication.getName())
+                .claim("scope", scope)
+                .build();
+
+        return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
+    }
+
+    /**
+     * Generate a refresh token with longer expiration.
+     */
+    public String generateRefreshToken(Authentication authentication) {
+        Instant now = Instant.now();
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("enterprise-api")
+                .issuedAt(now)
+                .expiresAt(now.plus(7, ChronoUnit.DAYS))
+                .subject(authentication.getName())
+                .claim("type", "refresh")
+                .build();
+
+        return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
+    }
+}
+```
+
+### 1.4 Auth Controller — Login & Register
+
+```java
+package com.enterprise.api.auth;
+
+import com.enterprise.api.common.dto.ApiResponse;
+import com.enterprise.api.common.dto.ApiError;
+import com.enterprise.api.common.exception.ErrorCode;
+import com.enterprise.api.common.service.MessageService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Authentication controller for login and token refresh.
+ */
+@Tag(name = "Authentication", description = "Authentication API")
+@RestController
+@RequestMapping("/api/v1/auth")
+public class AuthController {
+
+    private final AuthenticationManager authenticationManager;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final MessageService messageService;
+
+    public AuthController(
+            AuthenticationManager authenticationManager,
+            JwtTokenProvider jwtTokenProvider,
+            MessageService messageService
+    ) {
+        this.authenticationManager = authenticationManager;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.messageService = messageService;
+    }
+
+    @Operation(summary = "Authenticate user and return JWT token")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "200", description = "Login successful"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401", description = "Invalid credentials",
+                    content = @Content(schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/login")
+    public ResponseEntity<ApiResponse<AuthResponse>> login(
+            @Valid @RequestBody LoginRequest request
+    ) {
+        Authentication authentication = authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(
+                        request.email(),
+                        request.password()
+                )
+        );
+
+        String accessToken = jwtTokenProvider.generateAccessToken(authentication);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(authentication);
+
+        var response = new AuthResponse(accessToken, refreshToken, "Bearer");
+        String message = messageService.get("success.operation");
+        return ResponseEntity.ok(ApiResponse.success(response, message));
+    }
+
+    @Operation(summary = "Refresh an expired JWT token")
+    @PostMapping("/refresh")
+    public ResponseEntity<ApiResponse<AuthResponse>> refresh(
+            @Valid @RequestBody RefreshTokenRequest request
+    ) {
+        // In production, validate the refresh token against a store
+        // For now, re-authenticate is required
+        String message = messageService.get("success.operation");
+        return ResponseEntity.ok(ApiResponse.success(
+                new AuthResponse("new-access-token", "new-refresh-token", "Bearer"),
+                message
+        ));
+    }
+
+    // ─── DTOs ──────────────────────────────────────────────────
+
+    public record LoginRequest(
+            @NotBlank @Email String email,
+            @NotBlank String password
+    ) {}
+
+    public record RefreshTokenRequest(
+            @NotBlank String refreshToken
+    ) {}
+
+    public record AuthResponse(
+            String accessToken,
+            String refreshToken,
+            String tokenType
+    ) {}
+}
+```
+
+### 1.5 Secured Controller Example
+
+```java
+package com.enterprise.api.user.controller;
+
+import com.enterprise.api.common.dto.ApiResponse;
+import com.enterprise.api.common.service.MessageService;
+import com.enterprise.api.user.dto.UserResponse;
+import com.enterprise.api.user.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.security.RolesAllowed;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Secured controller — requires valid JWT with ADMIN role.
+ */
+@Tag(name = "Admin Users", description = "Admin-only user management")
+@RestController
+@RequestMapping("/api/v1/admin/users")
+@RolesAllowed("ADMIN")
+public class AdminUserController {
+
+    private final UserService userService;
+    private final MessageService messageService;
+
+    public AdminUserController(UserService userService, MessageService messageService) {
+        this.userService = userService;
+        this.messageService = messageService;
+    }
+
+    @Operation(summary = "Get current user profile from JWT")
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<UserResponse>> getCurrentUser(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        String email = jwt.getSubject();
+        // Lookup user by email from JWT subject claim
+        UserResponse user = userService.getUserByEmail(email);
+        String message = messageService.get("success.fetched", "Profile");
+        return ResponseEntity.ok(ApiResponse.success(user, message));
+    }
+
+    @Operation(summary = "Delete a user (admin only)")
+    @DeleteMapping("/{id}")
+    @RolesAllowed("ADMIN")
+    public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable Long id) {
+        userService.deleteUser(id);
+        String message = messageService.get("success.deleted", "User");
+        return ResponseEntity.ok(ApiResponse.success(message));
+    }
+}
+```
+
+---
+
+## 2. Rate Limiting with Bucket4j
+
+### 2.1 Maven Dependencies
+
+```xml
+<!-- Bucket4j for rate limiting -->
+<dependency>
+    <groupId>com.bucket4j</groupId>
+    <artifactId>bucket4j-core</artifactId>
+    <version>8.10.1</version>
+</dependency>
+
+<!-- Optional: Redis-backed rate limiting -->
+<dependency>
+    <groupId>com.bucket4j</groupId>
+    <artifactId>bucket4j-redis</artifactId>
+    <version>8.10.1</version>
+</dependency>
+```
+
+### 2.2 Rate Limiting Configuration
+
+```java
+package com.enterprise.api.config;
+
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.Refill;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Configuration for rate limiting buckets.
+ * Each API client gets a bucket based on their API key or IP.
+ */
+@Configuration
+public class RateLimitConfig {
+
+    /**
+     * Store for rate limit buckets keyed by client identifier.
+     */
+    @Bean
+    public Map<String, Bucket> rateLimitBucketStore() {
+        return new ConcurrentHashMap<>();
+    }
+
+    /**
+     * Create a new rate limit bucket.
+     * Default: 100 requests per minute with burst of 20.
+     */
+    public static Bucket createBucket(int capacity, int refillTokens, Duration refillDuration) {
+        Bandwidth limit = Bandwidth.classic(capacity, Refill.interactively(refillTokens, refillDuration));
+        return Bucket.builder()
+                .addLimit(limit)
+                .build();
+    }
+
+    /**
+     * Standard API rate limit: 100 requests per minute.
+     */
+    public static Bucket defaultApiBucket() {
+        return createBucket(100, 100, Duration.ofMinutes(1));
+    }
+
+    /**
+     * Strict rate limit for auth endpoints: 10 requests per minute.
+     */
+    public static Bucket authBucket() {
+        return createBucket(10, 10, Duration.ofMinutes(1));
+    }
+}
+```
+
+### 2.3 Rate Limit Interceptor
+
+```java
+package com.enterprise.api.common.interceptor;
+
+import com.enterprise.api.common.dto.ApiError;
+import com.enterprise.api.common.exception.ErrorCode;
+import com.enterprise.api.config.RateLimitConfig;
+import io.github.bucket4j.Bucket;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.util.Map;
+
+/**
+ * Interceptor that enforces rate limits per client.
+ * Uses client IP or API key as the identifier.
+ */
+@Component
+public class RateLimitInterceptor implements HandlerInterceptor {
+
+    private static final String RATE_LIMIT_HEADER = "X-RateLimit-Limit";
+    private static final String RATE_LIMIT_REMAINING = "X-RateLimit-Remaining";
+    private static final String RATE_LIMIT_RESET = "X-RateLimit-Reset";
+
+    private final Map<String, Bucket> bucketStore;
+
+    public RateLimitInterceptor(Map<String, Bucket> bucketStore) {
+        this.bucketStore = bucketStore;
+    }
+
+    @Override
+    public boolean preHandle(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            Object handler
+    ) throws IOException {
+        String clientId = resolveClientId(request);
+
+        // Get or create bucket for this client
+        Bucket bucket = bucketStore.computeIfAbsent(
+                clientId,
+                k -> RateLimitConfig.defaultApiBucket()
+        );
+
+        // Try to consume a token
+        if (bucket.tryConsume(1)) {
+            // Add rate limit headers
+            response.setHeader(RATE_LIMIT_HEADER, String.valueOf(bucket.getAvailableTokens()));
+            response.setHeader(RATE_LIMIT_REMAINING, String.valueOf(bucket.getAvailableTokens()));
+            response.setHeader(RATE_LIMIT_RESET, String.valueOf(Instant.now().getEpochSecond() + 60));
+            return true;
+        }
+
+        // Rate limit exceeded — return 429
+        response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+
+        ApiError error = ApiError.of(
+                ErrorCode.RATE_LIMIT_EXCEEDED.getCode(),
+                "Rate limit exceeded. Please try again later."
+        );
+
+        response.getWriter().write(asJson(error));
+        return false;
+    }
+
+    /**
+     * Resolve client identifier from API key header or IP address.
+     */
+    private String resolveClientId(HttpServletRequest request) {
+        String apiKey = request.getHeader("X-Api-Key");
+        if (apiKey != null && !apiKey.isBlank()) {
+            return "api-key:" + apiKey;
+        }
+        return "ip:" + request.getRemoteAddr();
+    }
+
+    private String asJson(ApiError error) {
+        return """
+                {
+                  "success": false,
+                  "code": "%s",
+                  "message": "%s",
+                  "timestamp": "%s",
+                  "trace_id": "%s"
+                }
+                """.formatted(
+                        error.code(),
+                        error.message(),
+                        error.timestamp().toString(),
+                        error.traceId()
+                );
+    }
+}
+```
+
+### 2.4 Register Interceptor
+
+```java
+// In WebConfig.java, add:
+@Override
+public void addInterceptors(InterceptorRegistry registry) {
+    registry.addInterceptor(rateLimitInterceptor)
+            .addPathPatterns("/api/**")
+            .excludePathPatterns("/actuator/health", "/actuator/info");
+}
+```
+
+---
+
+## 3. Distributed Tracing with OpenTelemetry
+
+### 3.1 Maven Dependencies
+
+```xml
+<!-- OpenTelemetry -->
+<dependency>
+    <groupId>io.opentelemetry</groupId>
+    <artifactId>opentelemetry-api</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.opentelemetry</groupId>
+    <artifactId>opentelemetry-sdk</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.opentelemetry</groupId>
+    <artifactId>opentelemetry-exporter-otlp</artifactId>
+</dependency>
+
+<!-- OpenTelemetry Spring Boot Starter -->
+<dependency>
+    <groupId>io.opentelemetry.instrumentation</groupId>
+    <artifactId>opentelemetry-spring-boot-starter</artifactId>
+    <version>2.10.0-alpha</version>
+</dependency>
+
+<!-- OpenTelemetry Logback integration -->
+<dependency>
+    <groupId>io.opentelemetry.instrumentation</groupId>
+    <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+    <version>2.10.0-alpha</version>
+</dependency>
+```
+
+### 3.2 OpenTelemetry Configuration
+
+```yaml
+# application.yml additions for OpenTelemetry
+otel:
+  service:
+    name: api-template
+  traces:
+    exporter: otlp
+  metrics:
+    exporter: none
+  logs:
+    exporter: none
+  exporter:
+    otlp:
+      endpoint: http://localhost:4317
+      timeout: 10s
+  resource:
+    attributes:
+      service.version: 1.0.0
+      deployment.environment: production
+```
+
+### 3.3 Programmatic Configuration (Alternative)
+
+```java
+package com.enterprise.api.config;
+
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.propagation.ContextPropagators;
+import io.opentelemetry.exporter.otlp.trace.OtlpGrpcSpanExporter;
+import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.resources.Resource;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
+import io.opentelemetry.semconv.ResourceAttributes;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.time.Duration;
+
+@Configuration
+public class TracingConfig {
+
+    @Bean
+    public OpenTelemetry openTelemetry() {
+        Resource resource = Resource.getDefault()
+                .merge(Resource.create(Attributes.of(
+                        ResourceAttributes.SERVICE_NAME, "api-template",
+                        ResourceAttributes.SERVICE_VERSION, "1.0.0"
+                )));
+
+        OtlpGrpcSpanExporter spanExporter = OtlpGrpcSpanExporter.builder()
+                .setEndpoint("http://localhost:4317")
+                .setTimeout(Duration.ofSeconds(10))
+                .build();
+
+        SdkTracerProvider tracerProvider = SdkTracerProvider.builder()
+                .addSpanProcessor(BatchSpanProcessor.builder(spanExporter).build())
+                .setResource(resource)
+                .build();
+
+        return OpenTelemetrySdk.builder()
+                .setTracerProvider(tracerProvider)
+                .setPropagators(ContextPropagators.defaultPropagators())
+                .build();
+    }
+
+    @Bean
+    public Tracer tracer(OpenTelemetry openTelemetry) {
+        return openTelemetry.getTracer("com.enterprise.api");
+    }
+}
+```
+
+### 3.4 Using Tracer in Service
+
+```java
+package com.enterprise.api.user.service;
+
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.Scope;
+import org.springframework.stereotype.Service;
+
+@Service
+public class TracingUserService {
+
+    private final UserService userService;
+    private final Tracer tracer;
+
+    public TracingUserService(UserService userService, Tracer tracer) {
+        this.userService = userService;
+        this.tracer = tracer;
+    }
+
+    public UserResponse getUserById(Long id) {
+        Span span = tracer.spanBuilder("getUserById")
+                .setAttribute("user.id", id)
+                .startSpan();
+
+        try (Scope scope = span.makeCurrent()) {
+            span.addEvent("Fetching user from database");
+            return userService.getUserById(id);
+        } catch (Exception e) {
+            span.recordException(e);
+            span.setAttribute("error", true);
+            throw e;
+        } finally {
+            span.end();
+        }
+    }
+}
+```
+
+### 3.5 Docker Compose for Jaeger
+
+```yaml
+version: '3.8'
+
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: jaeger
+    ports:
+      - '16686:16686' # Jaeger UI
+      - '4317:4317' # OTLP gRPC
+      - '4318:4318' # OTLP HTTP
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - LOG_LEVEL=debug
+```
+
+---
+
+## 4. Contract Testing with Spring Cloud Contract
+
+### 4.1 Maven Dependencies
+
+```xml
+<!-- Spring Cloud Contract Verifier (Producer) -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-contract-verifier</artifactId>
+    <scope>test</scope>
+</dependency>
+
+<!-- Spring Cloud Contract Stub Runner (Consumer) -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-contract-stub-runner</artifactId>
+    <scope>test</scope>
+</dependency>
+```
+
+### 4.2 Contract Definition (Groovy)
+
+**`src/test/resources/contracts/user/shouldCreateUser.groovy`**
+
+```groovy
+import org.springframework.cloud.contract.spec.Contract
+
+Contract.make {
+    description "Should create a new user successfully"
+
+    request {
+        method POST()
+        url "/api/v1/users"
+        headers {
+            contentType applicationJson()
+            accept applicationJson()
+        }
+        body([
+            name  : "Samreach Yan",
+            email : "samreach@example.com",
+            age   : 25
+        ])
+    }
+
+    response {
+        status 201
+        headers {
+            contentType applicationJson()
+        }
+        body([
+            success : true,
+            code    : "SUCCESS",
+            message : "User created successfully",
+            data    : [
+                id       : anyNumber(),
+                name     : "Samreach Yan",
+                email    : "samreach@example.com",
+                age      : 25,
+                createdAt: anyDateTime()
+            ],
+            timestamp: anyDateTime(),
+            trace_id : anyUuid()
+        ])
+    }
+}
+```
+
+**`src/test/resources/contracts/user/shouldReturnValidationError.groovy`**
+
+```groovy
+import org.springframework.cloud.contract.spec.Contract
+
+Contract.make {
+    description "Should return validation error for invalid input"
+
+    request {
+        method POST()
+        url "/api/v1/users"
+        headers {
+            contentType applicationJson()
+        }
+        body([
+            name  : "",
+            email : "invalid-email",
+            age   : 15
+        ])
+    }
+
+    response {
+        status 422
+        headers {
+            contentType applicationJson()
+        }
+        body([
+            success : false,
+            code    : "VALIDATION_ERROR",
+            message : "Validation failed",
+            errors  : [
+                name  : [[code: "REQUIRED", message: "Name is required"]],
+                email : [[code: "INVALID_EMAIL_FORMAT", message: "Email format is invalid"]],
+                age   : [[code: "OUT_OF_RANGE", message: "Age must be between 18 and 120"]]
+            ],
+            timestamp: anyDateTime(),
+            trace_id : anyUuid()
+        ])
+    }
+}
+```
+
+### 4.3 Producer-Side Test (Spring Boot)
+
+```java
+package com.enterprise.api.user;
+
+import com.enterprise.api.user.dto.CreateUserRequest;
+import com.enterprise.api.user.dto.UserResponse;
+import com.enterprise.api.user.service.UserService;
+import io.restassured.module.mockmvc.RestAssuredMockMvc;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ExtendWith(SpringExtension.class)
+public class UserControllerBase {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private UserService userService;
+
+    @BeforeEach
+    public void setup() {
+        RestAssuredMockMvc.mockMvc(mockMvc);
+
+        // Mock successful user creation
+        when(userService.createUser(any(CreateUserRequest.class)))
+                .thenReturn(new UserResponse(
+                        1L, "Samreach Yan",
+                        "samreach@example.com",
+                        25, java.time.Instant.now()
+                ));
+    }
+}
+```
+
+### 4.4 Consumer-Side Test
+
+```java
+package com.enterprise.api.consumer;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.contract.stubrunner.spring.AutoConfigureStubRunner;
+import org.springframework.cloud.contract.stubrunner.spring.StubRunnerProperties;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.web.client.RestTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest
+@ExtendWith(SpringExtension.class)
+@AutoConfigureStubRunner(
+        ids = "com.enterprise:api-template:+:stubs:8080",
+        stubsMode = StubRunnerProperties.StubsMode.LOCAL
+)
+public class UserServiceConsumerTest {
+
+    @Autowired
+    private RestTemplate restTemplate;
+
+    @Test
+    public void shouldCreateUserSuccessfully() {
+        var request = new CreateUserRequest(
+                "Samreach Yan",
+                "samreach@example.com",
+                25
+        );
+
+        var response = restTemplate.postForEntity(
+                "http://localhost:8080/api/v1/users",
+                request,
+                ApiResponse.class
+        );
+
+        assertThat(response.getStatusCode().value()).isEqualTo(201);
+        assertThat(response.getBody().success()).isTrue();
+        assertThat(response.getBody().code()).isEqualTo("SUCCESS");
+    }
+}
+```
+
+---
+
+## 5. API Gateway with Spring Cloud Gateway
+
+### 5.1 Maven Dependencies
+
+```xml
+<!-- Spring Cloud Gateway -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-gateway</artifactId>
+</dependency>
+
+<!-- Service Discovery (optional) -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
+</dependency>
+
+<!-- Resilience4j Circuit Breaker -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-circuitbreaker-reactor-resilience4j</artifactId>
+</dependency>
+```
+
+### 5.2 Gateway Application
+
+```java
+package com.enterprise.gateway;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
+
+@SpringBootApplication
+@EnableDiscoveryClient
+public class ApiGatewayApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(ApiGatewayApplication.class, args);
+    }
+}
+```
+
+### 5.3 Route Configuration
+
+```yaml
+# application.yml for API Gateway
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      routes:
+        # User Service
+        - id: user-service
+          uri: lb://user-service
+          predicates:
+            - Path=/api/v1/users/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: userServiceCircuitBreaker
+                fallbackUri: forward:/fallback/users
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 100
+                redis-rate-limiter.burstCapacity: 200
+            - StripPrefix=1
+
+        # Auth Service
+        - id: auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/**
+          filters:
+            - StripPrefix=1
+
+        # Order Service
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/orders/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: orderServiceCircuitBreaker
+                fallbackUri: forward:/fallback/orders
+            - StripPrefix=1
+
+      # Global filters
+      default-filters:
+        - AddRequestHeader=X-Gateway-Request-Id, ${traceId}
+        - AddResponseHeader=X-Gateway-Response-Time, ${responseTime}
+
+server:
+  port: 8080
+```
+
+### 5.4 Gateway Filters
+
+```java
+package com.enterprise.gateway.filter;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.core.Ordered;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import reactor.core.publisher.Mono;
+
+import java.util.UUID;
+
+/**
+ * Global gateway filter that adds trace ID to every request.
+ */
+@Component
+public class TraceIdGatewayFilter implements GlobalFilter, Ordered {
+
+    private static final Logger log = LoggerFactory.getLogger(TraceIdGatewayFilter.class);
+
+    @Override
+    public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        String traceId = UUID.randomUUID().toString();
+
+        exchange.getRequest().mutate()
+                .header("X-Request-Id", traceId);
+
+        exchange.getResponse().getHeaders()
+                .add("X-Request-Id", traceId);
+
+        log.info("Gateway request: {} {} [traceId={}]",
+                exchange.getRequest().getMethod(),
+                exchange.getRequest().getURI(),
+                traceId);
+
+        return chain.filter(exchange);
+    }
+
+    @Override
+    public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+    }
+}
+```
+
+### 5.5 Circuit Breaker Fallback Controller
+
+```java
+package com.enterprise.gateway.controller;
+
+import com.enterprise.api.common.dto.ApiError;
+import com.enterprise.api.common.exception.ErrorCode;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+
+/**
+ * Fallback controller for circuit breaker.
+ * Returns a standardized error when downstream services are unavailable.
+ */
+@RestController
+@RequestMapping("/fallback")
+public class FallbackController {
+
+    @RequestMapping("/users")
+    public ResponseEntity<ApiError> usersFallback() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ApiError(
+                        false,
+                        ErrorCode.INTERNAL_ERROR.getCode(),
+                        "User service is temporarily unavailable. Please try again later.",
+                        null,
+                        Instant.now(),
+                        "gateway-fallback"
+                ));
+    }
+
+    @RequestMapping("/orders")
+    public ResponseEntity<ApiError> ordersFallback() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ApiError(
+                        false,
+                        ErrorCode.INTERNAL_ERROR.getCode(),
+                        "Order service is temporarily unavailable. Please try again later.",
+                        null,
+                        Instant.now(),
+                        "gateway-fallback"
+                ));
+    }
+}
+```
+
+---
+
+## 6. Health Checks with Spring Boot Actuator
+
+### 6.1 Maven Dependencies
+
+```xml
+<!-- Spring Boot Actuator -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-actuator</artifactId>
+</dependency>
+
+<!-- Micrometer Prometheus Registry -->
+<dependency>
+    <groupId>io.micrometer</groupId>
+    <artifactId>micrometer-registry-prometheus</artifactId>
+</dependency>
+```
+
+### 6.2 Actuator Configuration
+
+```yaml
+# application.yml additions for Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,env,loggers
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      show-components: when-authorized
+      probes:
+        enabled: true
+    metrics:
+      enabled: true
+    prometheus:
+      enabled: true
+  info:
+    env:
+      enabled: true
+    build:
+      enabled: true
+    git:
+      enabled: true
+      mode: full
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    export:
+      prometheus:
+        enabled: true
+        step: 30s
+
+info:
+  app:
+    name: ${spring.application.name}
+    version: 1.0.0
+    description: Enterprise API Template
+    java-version: 21
+    spring-boot-version: 4.0.0
+```
+
+### 6.3 Custom Health Indicator
+
+```java
+package com.enterprise.api.config;
+
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.stereotype.Component;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+
+/**
+ * Custom health indicator that checks database connectivity.
+ * Exposed at /actuator/health/database
+ */
+@Component("database")
+public class DatabaseHealthIndicator implements HealthIndicator {
+
+    private final DataSource dataSource;
+
+    public DatabaseHealthIndicator(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    @Override
+    public Health health() {
+        try (Connection conn = dataSource.getConnection()) {
+            if (conn.isValid(5)) {
+                return Health.up()
+                        .withDetail("database", "PostgreSQL")
+                        .withDetail("status", "connected")
+                        .build();
+            } else {
+                return Health.down()
+                        .withDetail("database", "PostgreSQL")
+                        .withDetail("status", "connection invalid")
+                        .build();
+            }
+        } catch (Exception e) {
+            return Health.down(e)
+                    .withDetail("database", "PostgreSQL")
+                    .withDetail("status", "connection failed")
+                    .build();
+        }
+    }
+}
+```
+
+```java
+package com.enterprise.api.config;
+
+import com.enterprise.api.common.service.MessageService;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.stereotype.Component;
+
+/**
+ * Custom health indicator for i18n message source.
+ * Verifies that message bundles are loading correctly.
+ */
+@Component("i18n")
+public class I18nHealthIndicator implements HealthIndicator {
+
+    private final MessageService messageService;
+
+    public I18nHealthIndicator(MessageService messageService) {
+        this.messageService = messageService;
+    }
+
+    @Override
+    public Health health() {
+        try {
+            String message = messageService.get("success.operation");
+            if (message != null && !message.isBlank()) {
+                return Health.up()
+                        .withDetail("locale", "en")
+                        .withDetail("message", message)
+                        .build();
+            }
+            return Health.down()
+                    .withDetail("reason", "Message bundle returned empty")
+                    .build();
+        } catch (Exception e) {
+            return Health.down(e)
+                    .withDetail("reason", "Message bundle not found")
+                    .build();
+        }
+    }
+}
+```
+
+### 6.4 Metrics with Micrometer & Prometheus
+
+```java
+package com.enterprise.api.config;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Custom metrics configuration for monitoring API performance.
+ */
+@Configuration
+public class MetricsConfig {
+
+    @Bean
+    public Timer apiResponseTimer(MeterRegistry registry) {
+        return Timer.builder("api.response.time")
+                .description("API response time in milliseconds")
+                .unit(TimeUnit.MILLISECONDS)
+                .publishPercentiles(0.5, 0.95, 0.99)
+                .register(registry);
+    }
+
+    /**
+     * Record custom business metrics.
+     * Example: track user registration count.
+     */
+    public void recordUserRegistration(MeterRegistry registry) {
+        registry.counter("api.users.registered",
+                "service", "user-service",
+                "version", "1.0.0"
+        ).increment();
+    }
+}
+```
+
+### 6.5 Verify Health Endpoints
+
+```bash
+# Basic health check
+curl http://localhost:8080/actuator/health
+
+# Response:
+{
+  "status": "UP",
+  "components": {
+    "database": {
+      "status": "UP",
+      "details": {
+        "database": "PostgreSQL",
+        "status": "connected"
+      }
+    },
+    "i18n": {
+      "status": "UP",
+      "details": {
+        "locale": "en",
+        "message": "Operation successful"
+      }
+    },
+    "diskSpace": {
+      "status": "UP"
+    },
+    "ping": {
+      "status": "UP"
+    }
+  }
+}
+
+# Prometheus metrics
+curl http://localhost:8080/actuator/prometheus
+
+# Application info
+curl http://localhost:8080/actuator/info
+```
+
+---
+
+## 7. Caching with Spring Cache & Redis
+
+### 7.1 Maven Dependencies
+
+```xml
+<!-- Spring Cache Abstraction -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-cache</artifactId>
+</dependency>
+
+<!-- Redis Client (Lettuce) -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-data-redis</artifactId>
+</dependency>
+
+<!-- Redis Connection Pool -->
+<dependency>
+    <groupId>org.apache.commons</groupId>
+    <artifactId>commons-pool2</artifactId>
+</dependency>
+```
+
+### 7.2 Redis Configuration
+
+```yaml
+# application.yml additions for Redis
+spring:
+  cache:
+    type: redis
+    redis:
+      time-to-live: 3600000 # 1 hour default TTL
+      cache-null-values: false
+      use-key-prefix: true
+      key-prefix: 'api:'
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 4
+          max-wait: 2000ms
+```
+
+```java
+package com.enterprise.api.config;
+
+import org.springframework.boot.autoconfigure.cache.RedisCacheManagerBuilderCustomizer;
+import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.cache.RedisCacheConfiguration;
+import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.RedisSerializationContext;
+
+import java.time.Duration;
+
+/**
+ * Redis cache configuration with per-cache TTL settings.
+ */
+@Configuration
+@EnableCaching
+public class RedisCacheConfig {
+
+    @Bean
+    public RedisCacheConfiguration defaultCacheConfig() {
+        return RedisCacheConfiguration.defaultCacheConfig()
+                .entryTtl(Duration.ofHours(1))
+                .disableCachingNullValues()
+                .serializeValuesWith(
+                        RedisSerializationContext.SerializationPair
+                                .fromSerializer(new GenericJackson2JsonRedisSerializer())
+                );
+    }
+
+    @Bean
+    public RedisCacheManagerBuilderCustomizer redisCacheManagerBuilderCustomizer() {
+        return builder -> builder
+                .withCacheConfiguration("users",
+                        RedisCacheConfiguration.defaultCacheConfig()
+                                .entryTtl(Duration.ofMinutes(30)))
+                .withCacheConfiguration("user-profiles",
+                        RedisCacheConfiguration.defaultCacheConfig()
+                                .entryTtl(Duration.ofHours(2)))
+                .withCacheConfiguration("lookup-data",
+                        RedisCacheConfiguration.defaultCacheConfig()
+                                .entryTtl(Duration.ofDays(1)));
+    }
+}
+```
+
+### 7.3 Caching in Service Layer
+
+```java
+package com.enterprise.api.user.service;
+
+import com.enterprise.api.common.exception.ResourceNotFoundException;
+import com.enterprise.api.user.dto.UserResponse;
+import com.enterprise.api.user.model.User;
+import com.enterprise.api.user.repository.UserRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.CachePut;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * User service with Redis caching.
+ * Frequently accessed data is cached to reduce database load.
+ */
+@Service
+@Transactional(readOnly = true)
+public class CachedUserService {
+
+    private final UserRepository userRepository;
+
+    public CachedUserService(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
+
+    /**
+     * Get user by ID — result is cached in "users" cache.
+     * Subsequent calls with the same ID return from cache.
+     */
+    @Cacheable(value = "users", key = "#id", unless = "#result == null")
+    public UserResponse getUserById(Long id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User", id));
+        return UserResponse.from(user);
+    }
+
+    /**
+     * Get user by email — cached separately.
+     */
+    @Cacheable(value = "users", key = "'email:' + #email", unless = "#result == null")
+    public UserResponse getUserByEmail(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
+        return UserResponse.from(user);
+    }
+
+    /**
+     * Create user — evicts any cached lookups.
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "users", allEntries = true),
+            @CacheEvict(value = "user-profiles", allEntries = true)
+    })
+    public UserResponse createUser(CreateUserRequest request) {
+        // ... existing create logic
+        return UserResponse.from(savedUser);
+    }
+
+    /**
+     * Update user — updates cache with new value.
+     */
+    @Transactional
+    @Caching(put = {
+            @CachePut(value = "users", key = "#id"),
+            @CachePut(value = "users", key = "'email:' + #result.email")
+    })
+    @CacheEvict(value = "user-profiles", key = "#id")
+    public UserResponse updateUser(Long id, UpdateUserRequest request) {
+        // ... existing update logic
+        return UserResponse.from(updatedUser);
+    }
+
+    /**
+     * Delete user — removes from cache.
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "users", key = "#id"),
+            @CacheEvict(value = "users", key = "'email:' + #email"),
+            @CacheEvict(value = "user-profiles", key = "#id")
+    })
+    public void deleteUser(Long id) {
+        // ... existing delete logic
+    }
+}
+```
+
+### 7.4 Cache Eviction Strategies
+
+```java
+package com.enterprise.api.user.service;
+
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+/**
+ * Scheduled cache maintenance tasks.
+ * Ensures stale data is periodically refreshed.
+ */
+@Service
+public class CacheMaintenanceService {
+
+    /**
+     * Evict all user caches every hour.
+     * This ensures data freshness while still benefiting from caching.
+     */
+    @Scheduled(fixedRate = 3600000) // 1 hour
+    @CacheEvict(value = {"users", "user-profiles"}, allEntries = true)
+    public void evictAllUserCaches() {
+        // Cache will be cleared — next requests will fetch from DB
+    }
+
+    /**
+     * Evict lookup data cache daily at midnight.
+     */
+    @Scheduled(cron = "0 0 0 * * ?") // midnight
+    @CacheEvict(value = "lookup-data", allEntries = true)
+    public void evictLookupDataCache() {
+        // Lookup data changes infrequently
+    }
+}
+```
+
+### 7.5 Testing Cache Behavior
+
+```bash
+# First request — cache miss, fetches from DB
+curl http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $TOKEN"
+# Response time: ~150ms
+
+# Second request — cache hit, returns from Redis
+curl http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $TOKEN"
+# Response time: ~5ms
+
+# Check Redis directly
+redis-cli
+> KEYS api:users:*
+1) "api:users:1"
+2) "api:users:email:samreach@example.com"
+> TTL api:users:1
+(integer) 1740
+> GET api:users:1
+{"id":1,"name":"Samreach Yan","email":"samreach@example.com",...}
+```
+
+---
+
+## 8. Complete application.yml
+
+```yaml
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-template
+
+  # JPA Configuration
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          batch_size: 25
+
+  # Datasource
+  datasource:
+    url: jdbc:postgresql://localhost:5432/enterprise_db
+    username: ${DB_USERNAME:app_user}
+    password: ${DB_PASSWORD:app_pass}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 300000
+      connection-timeout: 20000
+
+  # i18n Messages
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+
+  # Virtual Threads (JDK 21)
+  threads:
+    virtual:
+      enabled: true
+
+  # Cache with Redis
+  cache:
+    type: redis
+    redis:
+      time-to-live: 3600000
+      cache-null-values: false
+      use-key-prefix: true
+      key-prefix: 'api:'
+
+  # Redis Connection
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 4
+
+# Actuator / Health / Metrics
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,env,loggers
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    export:
+      prometheus:
+        enabled: true
+
+# OpenTelemetry Tracing
+otel:
+  service:
+    name: api-template
+  traces:
+    exporter: otlp
+  exporter:
+    otlp:
+      endpoint: http://localhost:4317
+  resource:
+    attributes:
+      service.version: 1.0.0
+      deployment.environment: production
+
+# Logging
+logging:
+  level:
+    com.enterprise: DEBUG
+    org.springframework: INFO
+  pattern:
+    console: '%d{yyyy-MM-dd HH:mm:ss} [%thread] [%X{trace_id}] %-5level %logger{36} - %msg%n'
+
+# OpenAPI
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+# Application Info
+info:
+  app:
+    name: ${spring.application.name}
+    version: 1.0.0
+    description: Enterprise API Template
+    java-version: 21
+    spring-boot-version: 4.0.0
+```
+
+---
+
+## 9. Docker Compose for All Services
+
+```yaml
+version: '3.8'
+
+services:
+  # ─── PostgreSQL Database ─────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: enterprise-postgres
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_DB: enterprise_db
+      POSTGRES_USER: app_user
+      POSTGRES_PASSWORD: app_pass
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U app_user -d enterprise_db']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis Cache ─────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: enterprise-redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Jaeger Tracing ──────────────────────────────────────────
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: enterprise-jaeger
+    ports:
+      - '16686:16686' # UI
+      - '4317:4317' # OTLP gRPC
+      - '4318:4318' # OTLP HTTP
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', 'http://localhost:16686']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ─── Prometheus Monitoring ───────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: enterprise-prometheus
+    ports:
+      - '9090:9090'
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', 'http://localhost:9090/-/healthy']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ─── Grafana Dashboards ──────────────────────────────────────
+  grafana:
+    image: grafana/grafana:latest
+    container_name: enterprise-grafana
+    ports:
+      - '3000:3000'
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_INSTALL_PLUGINS=
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  # ─── Spring Boot Application ─────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: enterprise-api
+    ports:
+      - '8080:8080'
+    environment:
+      - DB_USERNAME=app_user
+      - DB_PASSWORD=app_pass
+      - DB_URL=jdbc:postgresql://postgres:5432/enterprise_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - SPRING_PROFILES_ACTIVE=prod
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:8080/actuator/health']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+volumes:
+  postgres-data:
+  redis-data:
+  prometheus-data:
+  grafana-data:
+```
+
+**`prometheus.yml`** — Prometheus scrape configuration:
+
+```yaml
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'spring-boot-api'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['api:8080']
+        labels:
+          application: 'api-template'
+```
+
+---
+
+## 10. Conclusion
+
+This add-on guide extends the core Spring Boot API template with production-grade security, observability, and operational features.
+
+### What We've Added
+
+| Feature                 | Implementation                                  | Purpose                                      |
+| ----------------------- | ----------------------------------------------- | -------------------------------------------- |
+| **JWT Authentication**  | Spring Security + OAuth2 Resource Server + JJWT | Secure API access with token-based auth      |
+| **Rate Limiting**       | Bucket4j with per-client buckets                | Prevent abuse and ensure fair usage          |
+| **Distributed Tracing** | OpenTelemetry + Jaeger                          | Trace requests across microservices          |
+| **Contract Testing**    | Spring Cloud Contract                           | Ensure API compatibility between services    |
+| **API Gateway**         | Spring Cloud Gateway + Circuit Breaker          | Centralized routing, filtering, resilience   |
+| **Health Checks**       | Spring Boot Actuator + Custom Indicators        | Monitor service health and dependencies      |
+| **Metrics**             | Micrometer + Prometheus + Grafana               | Monitor performance and usage patterns       |
+| **Caching**             | Spring Cache + Redis                            | Reduce database load, improve response times |
+
+### Architecture Overview
+
+```mermaid
+graph TB
+    Client[Client / Mobile]
+    Gateway[API Gateway<br/>Spring Cloud Gateway]
+
+    subgraph "Security Layer"
+        JWT[JWT Auth<br/>Spring Security]
+        RateLimit[Rate Limiting<br/>Bucket4j]
+    end
+
+    subgraph "Application"
+        Cache[Redis Cache]
+        API[Spring Boot API]
+        DB[(PostgreSQL)]
+    end
+
+    subgraph "Observability"
+        OTEL[OpenTelemetry]
+        Jaeger[Jaeger Tracing]
+        Prometheus[Prometheus]
+        Grafana[Grafana]
+    end
+
+    Client -->|JWT Token| Gateway
+    Gateway --> RateLimit
+    RateLimit --> JWT
+    JWT --> API
+    API <--> Cache
+    API <--> DB
+    API -.-> OTEL
+    OTEL -.-> Jaeger
+    API -.-> Prometheus
+    Prometheus -.-> Grafana
+
+    style Client fill:#e1f5fe
+    style Gateway fill:#fff3e0
+    style Cache fill:#f3e5f5
+    style DB fill:#f3e5f5
+    style Jaeger fill:#e8f5e9
+    style Grafana fill:#e8f5e9
+```
+
+### Next Steps
+
+1. **Deploy to Kubernetes** — Containerize with Docker, orchestrate with K8s
+2. **Add CI/CD Pipeline** — GitHub Actions / Jenkins for automated build, test, deploy
+3. **Implement API Versioning** — URL-based (`/api/v1/`, `/api/v2/`) or header-based
+4. **Add API Documentation Portal** — Host Swagger UI with API catalog
+5. **Implement Audit Logging** — Track all data changes for compliance
+6. **Add Feature Flags** — Use LaunchDarkly or Togglz for gradual rollouts
+7. **Implement SLA Monitoring** — Track uptime, response times, error rates
+
+### Golden Rules Recap
+
+| ✅ Always                                               | ❌ Never                                 |
+| ------------------------------------------------------- | ---------------------------------------- |
+| Use JWT with short-lived access tokens + refresh tokens | Store plain text passwords               |
+| Rate limit by client (IP or API key)                    | Allow unlimited requests                 |
+| Include trace IDs in all requests                       | Ignore distributed tracing               |
+| Write contract tests for API boundaries                 | Change API without consumer notification |
+| Use circuit breakers for downstream calls               | Let one service failure cascade          |
+| Cache frequently accessed, rarely changed data          | Cache without TTL or eviction strategy   |
+| Monitor health of all dependencies                      | Assume services are always available     |
+| Expose metrics for Prometheus scraping                  | Blindly deploy without observability     |
+
+---
+
+_This guide is part of the Enterprise API Design series. See [Core Principles of Enterprise API Design](/blog/architecture/1-api-design-concept) for the conceptual foundation and [Spring Boot API Design Template](/blog/architecture/3-spring-boot-api-design-template) for the base implementation._
