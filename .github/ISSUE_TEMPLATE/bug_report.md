@@ -25,9 +25,9 @@ If applicable, add screenshots to help explain your problem.
 
 **System Info (if dev / build issue):**
 
-- OS: [e.g. iOS]
-- Node version (please ensure you are using 18+)
-- Npm version
+- OS: [e.g. macOS 15]
+- Node version (please ensure you are using 22+; see `.nvmrc`)
+- npm version (`npm --version`)
 
 **Browser Info (if display / formatting issue):**
 

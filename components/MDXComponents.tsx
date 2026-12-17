@@ -1,6 +1,5 @@
 import TOCInline from 'pliny/ui/TOCInline'
 import Pre from 'pliny/ui/Pre'
-import BlogNewsletterForm from 'pliny/ui/BlogNewsletterForm'
 import type { MDXComponents } from 'mdx/types'
 import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from 'react'
 import Image from './Image'
@@ -37,8 +36,7 @@ function extractTextContent(node: ReactNode): string {
 function MdxPre(props: PreProps) {
   const child = props.children
   const codeChild = (Array.isArray(child) ? child[0] : child) as
-    | ReactElement<CodeNodeProps>
-    | undefined
+    ReactElement<CodeNodeProps> | undefined
 
   if (
     codeChild &&
@@ -63,5 +61,4 @@ export const components: MDXComponents = {
   a: CustomLink,
   pre: MdxPre,
   table: TableWrapper,
-  BlogNewsletterForm,
 }

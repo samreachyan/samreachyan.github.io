@@ -4,52 +4,70 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true',
 })
 
-// You might need to insert additional domains in script-src if you are using external services
-const ContentSecurityPolicy = `
-  default-src 'self';
-  script-src 'self' 'unsafe-eval' 'unsafe-inline' analytics.umami.is;
-  style-src 'self' 'unsafe-inline';
-  img-src * blob: data:;
-  media-src *.s3.amazonaws.com;
-  connect-src *;
-  font-src 'self';
-`
+const isDev = process.env.NODE_ENV !== 'production'
 
+// Keep this policy in sync with the <meta http-equiv="Content-Security-Policy">
+// in app/layout.tsx (production builds) and with docs/security-review.md.
+//
+// Notes:
+// - 'unsafe-inline' is required for scripts by Next.js (inline hydration/flight
+//   data and the next-themes boot script) and for styles by Mermaid (it injects
+//   <style> into the rendered SVG). Production chunks do not use eval, so
+//   'unsafe-eval' is only added for `next dev`.
+// - `script-src-attr 'none'` blocks inline event handler attributes while still
+//   allowing the inline <script> elements above.
+// - Remote images are intentionally not allowed (all site images live under
+//   /static). If remote images are added later, allow-list their host in
+//   `images.remotePatterns` below AND in `img-src` here and in app/layout.tsx.
+// - `frame-ancestors` only works in a response header, so it is added in
+//   `headers()` (server mode) and omitted from the meta CSP.
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+  "script-src-attr 'none'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
+  "media-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-src 'none'",
+].join('; ')
+
+// Response headers only take effect when Next.js serves the site itself
+// (`next dev` / `next start`). `output: 'export'` writes static files, for which
+// Next.js cannot apply headers (GitHub Pages ignores them); the static export
+// gets its CSP and Referrer-Policy from <meta> tags in app/layout.tsx instead.
 const securityHeaders = [
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
   {
     key: 'Content-Security-Policy',
-    value: ContentSecurityPolicy.replace(/\n/g, ''),
+    value: `${contentSecurityPolicy}; frame-ancestors 'none'`,
   },
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy
   {
     key: 'Referrer-Policy',
     value: 'strict-origin-when-cross-origin',
   },
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Frame-Options
   {
     key: 'X-Frame-Options',
     value: 'DENY',
   },
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Content-Type-Options
   {
     key: 'X-Content-Type-Options',
     value: 'nosniff',
   },
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-DNS-Prefetch-Control
   {
     key: 'X-DNS-Prefetch-Control',
-    value: 'on',
+    value: 'off',
   },
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
   {
     key: 'Strict-Transport-Security',
     value: 'max-age=31536000; includeSubDomains',
   },
-  // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Feature-Policy
   {
     key: 'Permissions-Policy',
-    value: 'camera=(), microphone=(), geolocation=()',
+    value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   },
 ]
 
@@ -58,7 +76,7 @@ const basePath = process.env.BASE_PATH || undefined
 const unoptimized = process.env.UNOPTIMIZED ? true : undefined
 
 /**
- * @type {import('next/dist/next-server/server/config').NextConfig}
+ * @type {import('next').NextConfig}
  **/
 module.exports = () => {
   const plugins = [withContentlayer, withBundleAnalyzer]
@@ -67,34 +85,30 @@ module.exports = () => {
     basePath,
     reactStrictMode: true,
     trailingSlash: false,
+    poweredByHeader: false,
     pageExtensions: ['ts', 'tsx', 'js', 'jsx', 'md', 'mdx'],
     eslint: {
-      dirs: ['app', 'components', 'layouts', 'scripts'],
+      dirs: ['app', 'components', 'layouts', 'lib', 'scripts'],
     },
     images: {
-      remotePatterns: [
-        {
-          protocol: 'https',
-          hostname: 'picsum.photos',
-        },
-      ],
+      // All images are local under /static and exported unoptimized; no remote
+      // image hosts are needed. Add remotePatterns here (and to the CSP img-src)
+      // only if remote images are introduced.
       unoptimized,
     },
-    async headers() {
-      return [
-        {
-          source: '/(.*)',
-          headers: securityHeaders,
-        },
-      ]
-    },
-    webpack: (config, options) => {
-      config.module.rules.push({
-        test: /\.svg$/,
-        use: ['@svgr/webpack'],
-      })
-
-      return config
-    },
+    // Next.js warns that headers are ignored when exporting; only register them
+    // for server/dev builds where they are actually enforced.
+    ...(output === 'export'
+      ? {}
+      : {
+          async headers() {
+            return [
+              {
+                source: '/(.*)',
+                headers: securityHeaders,
+              },
+            ]
+          },
+        }),
   })
 }

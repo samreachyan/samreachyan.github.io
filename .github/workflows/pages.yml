@@ -1,55 +1,122 @@
-# Inspired from https://github.com/actions/starter-workflows/blob/main/pages/nextjs.yml
+# Builds the static export and deploys it to GitHub Pages.
+#
+# Triggers:
+#   - push to `main`  -> build + deploy (this is the "release": a successful
+#     Pages deployment is the release artifact; no tag/GitHub Release is used)
+#   - workflow_dispatch -> manual rebuild/redeploy. The `github-pages`
+#     environment only allows deployments from `main`, so dispatch on `main`.
+# Pull requests are validated separately by .github/workflows/ci.yml; this
+# workflow never runs on pull_request and never deploys preview builds.
 name: GitHub Pages
 
 on:
   push:
-    branches: main
+    branches: [main]
   workflow_dispatch:
 
+# Default read-only. The build job adds `pages: read` for configure-pages and
+# the deploy job gets exactly `pages: write` + `id-token: write`; neither job
+# has both write tokens, so a build step cannot deploy.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Never run two Pages deployments at once. Do not cancel an in-progress deploy:
+# a production deployment should be allowed to finish.
 concurrency:
-  group: 'pages'
+  group: pages
   cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  NPM_CONFIG_FUND: 'false'
+  NPM_CONFIG_UPDATE_NOTIFIER: 'false'
 
 jobs:
   build:
+    name: build
+    # Fail closed: only builds from `main` may produce a deployable artifact.
+    # The `github-pages` environment also restricts deployments to `main`, but
+    # that is a repo setting; this guard is versioned with the workflow.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # configure-pages reads the Pages site config to compute base_path.
+      # Read-only: this job cannot create a deployment.
+      pages: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '20'
-          cache: yarn
-      - id: configurepages
-        uses: actions/configure-pages@v5
-      - name: Restore cache
-        uses: actions/cache@v4
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          path: .next/cache
-          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/yarn.lock') }}-${{ hashFiles('**.[jt]s', '**.[jt]sx') }}
+          node-version-file: .nvmrc
+          # Cache the npm cache directory; keyed on package-lock.json by the action.
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Configure GitHub Pages
+        id: configurepages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      # Next.js webpack build cache. Keyed on the lockfile + JS/TS sources;
+      # restore falls back to the newest cache for the same lockfile when
+      # sources change. Only .next/cache/webpack is cached: .next/cache/eslint
+      # is deliberately excluded because a restored stale lint cache can
+      # report errors for already-fixed files during `next build`.
+      - name: Restore Next.js build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache/webpack
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**.[jt]s', '**.[jt]sx') }}
           restore-keys: |
-            ${{ runner.os }}-nextjs-${{ hashFiles('**/yarn.lock') }}-
-      - run: yarn
-      - run: yarn build
+            ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json') }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static export
+        run: npm run build
         env:
-          EXPORT: 1
-          UNOPTIMIZED: 1
+          EXPORT: '1'
+          UNOPTIMIZED: '1'
+          # User site (repo name == <owner>.github.io) is served at the domain
+          # root, so configure-pages reports base_path "" and Next.js gets no
+          # basePath. For a project site this would be "/<repo>".
           BASE_PATH: ${{ steps.configurepages.outputs.base_path }}
-      - uses: actions/upload-pages-artifact@v3
+
+      # Same static-export invariants as ci.yml. Pushes to main do not run CI,
+      # so re-check here before a build can be deployed. See
+      # scripts/verify-export.mjs (required files, no API route, CSP ordering,
+      # no dead analytics/remote scripts, resolvable links, published-only
+      # search index, populated RSS/sitemap).
+      - name: Verify static export output
+        run: node scripts/verify-export.mjs
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ./out
 
-  # Deployment job
   deploy:
+    name: deploy
+    needs: build
+    # Fail closed: never deploy from a manual workflow_dispatch on a non-main
+    # ref, even if the github-pages environment branch policy were relaxed.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

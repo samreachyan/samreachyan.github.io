@@ -1,11 +1,13 @@
 import { MetadataRoute } from 'next'
 import { allBlogs } from 'contentlayer/generated'
+import tagData from 'app/tag-data.json'
 import siteMetadata from '@/data/siteMetadata'
 
 export const dynamic = 'force-static'
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = siteMetadata.siteUrl
+  const lastModified = new Date().toISOString().split('T')[0]
 
   const blogRoutes = allBlogs
     .filter((post) => !post.draft)
@@ -14,10 +16,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: post.lastmod || post.date,
     }))
 
-  const routes = ['', 'blog', 'projects', 'tags'].map((route) => ({
+  const routes = ['', 'about', 'blog', 'projects', 'tags'].map((route) => ({
     url: `${siteUrl}/${route}`,
-    lastModified: new Date().toISOString().split('T')[0],
+    lastModified,
   }))
 
-  return [...routes, ...blogRoutes]
+  const tagRoutes = Object.keys(tagData as Record<string, number>).map((tag) => ({
+    url: `${siteUrl}/tags/${tag}`,
+    lastModified,
+  }))
+
+  return [...routes, ...tagRoutes, ...blogRoutes]
 }
