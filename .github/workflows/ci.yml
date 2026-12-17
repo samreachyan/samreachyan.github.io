@@ -1,0 +1,91 @@
+# Continuous integration for pull requests.
+#
+# Every PR targeting `main` or `develop` must pass lint, typecheck and a full
+# static-export build with the same EXPORT/UNOPTIMIZED/BASE_PATH settings used
+# by the GitHub Pages deployment, so a broken build cannot reach `main`.
+# Deploying to GitHub Pages is handled separately by pages.yml on push to main.
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+# Least privilege at workflow level; jobs only get what they need.
+permissions:
+  contents: read
+
+# Cancel superseded runs for the same PR/branch so the latest commit is the gate.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  NPM_CONFIG_FUND: 'false'
+  NPM_CONFIG_UPDATE_NOTIFIER: 'false'
+
+jobs:
+  build:
+    name: Lint, typecheck, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # Cache the npm cache directory; keyed on package-lock.json by the action.
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Mirrors the Pages build: static export, unoptimized images, and no base
+      # path (samreachyan.github.io is a user site served at the domain root).
+      - name: Build static export
+        run: npm run build
+        env:
+          EXPORT: '1'
+          UNOPTIMIZED: '1'
+          BASE_PATH: ''
+
+      # Verify the deployable artifact: required files, no API route, and the
+      # static-export security invariants (CSP meta hoisted before any script,
+      # no dead analytics domain, no remote scripts, resolvable internal links,
+      # published-only search index). See scripts/verify-export.mjs.
+      - name: Verify static export output
+        run: node scripts/verify-export.mjs
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

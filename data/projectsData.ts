@@ -7,20 +7,34 @@ interface Project {
 
 const projectsData: Project[] = [
   {
-    title: 'A Search Engine',
-    description: `What if you could look up any information in the world? Webpages, images, videos
-    and more. Google has many features to help you find exactly what you're looking
-    for.`,
-    imgSrc: '/static/images/google.png',
-    href: 'https://www.google.com',
+    title: 'Samreach Tech Blog',
+    description: `Source code for this blog — Next.js 15, Contentlayer, Tailwind CSS, kbar search, and
+    RSS feeds, statically exported to GitHub Pages.`,
+    href: 'https://github.com/samreachyan/samreachyan.github.io',
   },
   {
-    title: 'The Time Machine',
-    description: `Imagine being able to travel back in time or to the future. Simple turn the knob
-    to the desired date and press "Go". No more worrying about lost keys or
-    forgotten headphones with this simple yet affordable solution.`,
-    imgSrc: '/static/images/time-machine.jpg',
-    href: '/blog/the-time-machine',
+    title: 'Enterprise API Design Series',
+    description: `A four-part guide to enterprise API standards: core principles, a banking microservices
+    reference architecture, a production Spring Boot template, and a security add-on.`,
+    href: '/blog/architecture/1-api-design-concept',
+  },
+  {
+    title: 'Enterprise Banking Microservices Architecture',
+    description: `Reference architecture for secure, cloud-native banking microservices with an API gateway,
+    Keycloak IAM, HashiCorp Vault, Redis, Kafka, and zero-trust security.`,
+    href: '/blog/architecture/2-enterprise-banking-microservices-architecture',
+  },
+  {
+    title: 'Spring Boot API Design Template',
+    description: `Production-grade Spring Boot API template with JDK 21, i18n, cursor pagination, global
+    exception handling, and OpenAPI documentation.`,
+    href: '/blog/architecture/3-spring-boot-api-design-template',
+  },
+  {
+    title: 'Spring Boot Developer Roadmap',
+    description: `A structured path from Java fundamentals to Spring Boot, microservices, reactive
+    programming, and cloud-native development.`,
+    href: '/blog/spring-boot/0-road-map-spring-boot-developer',
   },
 ]
 

@@ -9,6 +9,9 @@ import { sortPosts } from 'pliny/utils/contentlayer.js'
 
 const outputFolder = process.env.EXPORT ? 'out' : 'public'
 
+// RSS is only generated for published output, so drafts are always excluded.
+const publishedPosts = sortPosts(allBlogs.filter((post) => post.draft !== true))
+
 const generateRssItem = (config, post) => `
   <item>
     <guid>${config.siteUrl}/blog/${post.slug}</guid>
@@ -17,7 +20,7 @@ const generateRssItem = (config, post) => `
     ${post.summary && `<description>${escape(post.summary)}</description>`}
     <pubDate>${new Date(post.date).toUTCString()}</pubDate>
     <author>${config.email} (${config.author})</author>
-    ${post.tags && post.tags.map((t) => `<category>${t}</category>`).join('')}
+    ${post.tags && post.tags.map((t) => `<category>${escape(t)}</category>`).join('')}
   </item>
 `
 
@@ -37,27 +40,28 @@ const generateRss = (config, posts, page = 'feed.xml') => `
   </rss>
 `
 
-async function generateRSS(config, allBlogs, page = 'feed.xml') {
-  const publishPosts = allBlogs.filter((post) => post.draft !== true)
+async function generateRSS(config, posts, page = 'feed.xml') {
   // RSS for blog post
-  if (publishPosts.length > 0) {
-    const rss = generateRss(config, sortPosts(publishPosts))
+  if (posts.length > 0) {
+    const rss = generateRss(config, posts)
     writeFileSync(`./${outputFolder}/${page}`, rss)
   }
 
-  if (publishPosts.length > 0) {
-    for (const tag of Object.keys(tagData)) {
-      const filteredPosts = allBlogs.filter((post) => post.tags.map((t) => slug(t)).includes(tag))
-      const rss = generateRss(config, filteredPosts, `tags/${tag}/${page}`)
-      const rssPath = path.join(outputFolder, 'tags', tag)
-      mkdirSync(rssPath, { recursive: true })
-      writeFileSync(path.join(rssPath, page), rss)
+  // RSS for each tag, published posts only
+  for (const tag of Object.keys(tagData)) {
+    const filteredPosts = posts.filter((post) => post.tags.map((t) => slug(t)).includes(tag))
+    if (filteredPosts.length === 0) {
+      continue
     }
+    const rss = generateRss(config, filteredPosts, `tags/${tag}/${page}`)
+    const rssPath = path.join(outputFolder, 'tags', tag)
+    mkdirSync(rssPath, { recursive: true })
+    writeFileSync(path.join(rssPath, page), rss)
   }
 }
 
 const rss = () => {
-  generateRSS(siteMetadata, allBlogs)
+  generateRSS(siteMetadata, publishedPosts)
   console.log('RSS feed generated...')
 }
 export default rss

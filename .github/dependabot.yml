@@ -1,0 +1,60 @@
+# Dependabot configuration.
+#
+# This repository develops on `develop` and "releases" by merging develop into
+# main, where a push to main builds and deploys GitHub Pages. Version-update PRs
+# therefore target `develop`, so they flow through the normal CI checks
+# (pull_request -> ci.yml) and the develop -> main release path.
+#
+# Note: `target-branch` only affects version updates. Dependabot *security*
+# updates always target the repository default branch (main) regardless of this
+# setting; those PRs still get PR CI checks and only deploy once merged.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Asia/Phnom_Penh
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Asia/Phnom_Penh
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      # Minor/patch updates are batched by dependency type; major updates are
+      # left as individual PRs because they need closer review (e.g. Next.js).
+      production-dependencies:
+        dependency-type: production
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      development-dependencies:
+        dependency-type: development
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
