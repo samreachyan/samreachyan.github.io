@@ -18,6 +18,7 @@ import rehypePresetMinify from 'rehype-preset-minify'
 import siteMetadata from './data/siteMetadata'
 import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer.js'
 import { isPublishedPost } from './lib/published'
+import { readingTime } from './lib/readingTime'
 import prettier from 'prettier'
 
 // heroicon mini link
@@ -32,6 +33,37 @@ const icon = fromHtmlIsomorphic(
 `,
   { fragment: true }
 )
+
+type HastNode = {
+  type: string
+  tagName?: string
+  children?: HastNode[]
+}
+
+/**
+ * When an article's first heading is its only H1, it duplicates the page title
+ * rendered by PostLayout. Remove it so the page keeps a single H1 and the
+ * readable content starts at the first section.
+ */
+function rehypeRemoveDuplicateTitle() {
+  return (tree: HastNode) => {
+    const headings: { node: HastNode; parent: HastNode }[] = []
+
+    const visit = (node: HastNode, parent?: HastNode) => {
+      if (parent && node.type === 'element' && node.tagName && /^h[1-6]$/.test(node.tagName)) {
+        headings.push({ node, parent })
+      }
+      node.children?.forEach((child) => visit(child, node))
+    }
+    visit(tree)
+
+    const h1Count = headings.filter(({ node }) => node.tagName === 'h1').length
+    if (h1Count === 1 && headings[0]?.node.tagName === 'h1') {
+      const first = headings[0]
+      first.parent.children = first.parent.children?.filter((child) => child !== first.node)
+    }
+  }
+}
 
 const computedFields: ComputedFields = {
   slug: {
@@ -106,6 +138,10 @@ export const Blog = defineDocumentType(() => ({
   },
   computedFields: {
     ...computedFields,
+    readingTime: {
+      type: 'number',
+      resolve: (doc) => readingTime(doc.body.raw),
+    },
     structuredData: {
       type: 'json',
       resolve: (doc) => ({
@@ -147,6 +183,7 @@ export default makeSource({
     cwd: process.cwd(),
     remarkPlugins: [remarkExtractFrontmatter, remarkGfm, remarkImgToJsx],
     rehypePlugins: [
+      rehypeRemoveDuplicateTitle,
       rehypeSlug,
       [
         rehypeAutolinkHeadings,

@@ -5,7 +5,7 @@ const siteMetadata = {
   author: 'Samreach YAN',
   headerTitle: 'Samreach Tech Blog',
   description:
-    'Discover expert tutorials on Spring Boot and microservices at our technology blog! Learn to build scalable, secure microservices with Spring Boot 3, Spring Cloud, and Docker, etc. Our in-depth guides cover the latest trends, boost your skills with practical code examples and stay ahead in the tech world!',
+    'Tutorials on Spring Boot, microservices, security, and enterprise API design — with working code you can use in production.',
   language: 'en-us',
   theme: 'system', // system, dark or light
   siteUrl: 'https://samreachyan.github.io',
@@ -16,8 +16,6 @@ const siteMetadata = {
   linkedin: 'https://www.linkedin.com/in/samreachyan',
   telegram: 'https://t.me/samreachyan',
   locale: 'en-US',
-  // set to true if you want a navbar fixed to the top
-  stickyNav: false,
   search: {
     provider: 'kbar',
     kbarConfig: {
