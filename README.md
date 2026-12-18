@@ -67,10 +67,10 @@ app/                 App Router pages, metadata, sitemap/robots
   blog/              Blog index, pagination, post pages
   tags/              Tag index, per-tag lists and pagination
   about/ projects/   Static pages
-components/          Header, Footer, inline Logo, MDX components, Mermaid, theme switch, search
-layouts/             PostLayout, ListLayoutWithTags, AuthorLayout
-data/                Site metadata, nav links, projects, author MDX, blog MDX
-lib/                 Small shared helpers (published-post filtering)
+components/          Header, Footer, PageHeader, PostCard, MDX components, Mermaid, theme switch, search
+layouts/             PostLayout (TOC + reading progress), ListLayoutWithTags, AuthorLayout
+data/                Site metadata, nav links, projects, series, tag descriptions, author/blog MDX
+lib/                 Shared helpers (reading time, plain-text summaries, published-post filtering)
 scripts/             Post-build RSS generation, CSP meta hoisting, static-export verification, start guard
 patches/             patch-package patch: Contentlayer OTel 2.x compatibility (applied on install)
 public/              Static assets (images, favicons) — generated feeds/search index are gitignored

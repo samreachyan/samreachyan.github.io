@@ -7,6 +7,7 @@ import { allBlogs, allAuthors } from 'contentlayer/generated'
 import type { Authors, Blog } from 'contentlayer/generated'
 import PostLayout from '@/layouts/PostLayout'
 import { isPublishedPost } from 'lib/published'
+import { plainText } from 'lib/plainText'
 import { Metadata } from 'next'
 import siteMetadata from '@/data/siteMetadata'
 import { notFound } from 'next/navigation'
@@ -31,6 +32,7 @@ export async function generateMetadata(props: {
   }
 
   const authorDetails = resolveAuthors(post.authors || ['default'])
+  const description = plainText(post.summary)
   const publishedAt = new Date(post.date).toISOString()
   const modifiedAt = new Date(post.lastmod || post.date).toISOString()
   const authors = authorDetails.map((author) => author.name)
@@ -46,10 +48,10 @@ export async function generateMetadata(props: {
 
   return {
     title: post.title,
-    description: post.summary,
+    description,
     openGraph: {
       title: post.title,
-      description: post.summary,
+      description,
       siteName: siteMetadata.title,
       locale: 'en_US',
       type: 'article',
@@ -62,7 +64,7 @@ export async function generateMetadata(props: {
     twitter: {
       card: 'summary_large_image',
       title: post.title,
-      description: post.summary,
+      description,
       images: imageList,
     },
   }

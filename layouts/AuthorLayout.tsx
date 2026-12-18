@@ -2,6 +2,8 @@ import { ReactNode } from 'react'
 import type { Authors } from 'contentlayer/generated'
 import SocialIcon from '@/components/social-icons'
 import Image from '@/components/Image'
+import PageHeader from '@/components/PageHeader'
+import Link from '@/components/Link'
 
 interface Props {
   children: ReactNode
@@ -10,41 +12,44 @@ interface Props {
 
 export default function AuthorLayout({ children, content }: Props) {
   const { name, avatar, occupation, company, email, linkedin, github, telegram } = content
+  const subtitle =
+    occupation && company ? `${occupation} at ${company}` : occupation || company || undefined
 
   return (
-    <>
-      <div className="divide-y divide-gray-200 dark:divide-gray-700">
-        <div className="space-y-2 pt-6 pb-8 md:space-y-5">
-          <h1 className="text-3xl leading-9 font-extrabold tracking-tight text-gray-900 sm:text-4xl sm:leading-10 md:text-6xl md:leading-14 dark:text-gray-100">
-            About
-          </h1>
-        </div>
-        <div className="items-start space-y-2 xl:grid xl:grid-cols-3">
-          <div className="flex flex-col items-center space-x-2 pt-8">
-            {avatar && (
-              <Image
-                src={avatar}
-                alt="avatar"
-                width={192}
-                height={192}
-                className="h-48 w-48 rounded-full"
-              />
-            )}
-            <h3 className="pt-4 pb-2 text-2xl leading-8 font-bold tracking-tight">{name}</h3>
-            <div className="text-gray-500 dark:text-gray-400">{occupation}</div>
-            <div className="text-gray-500 dark:text-gray-400">{company}</div>
-            <div className="flex space-x-3 pt-6">
-              <SocialIcon kind="mail" href={`mailto:${email}`} />
-              <SocialIcon kind="github" href={github} />
-              <SocialIcon kind="linkedin" href={linkedin} />
-              <SocialIcon kind="telegram" href={telegram} />
-            </div>
+    <div className="pb-16">
+      <PageHeader eyebrow="About" title={name} description={subtitle} />
+
+      <div className="mt-10 grid gap-10 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-16">
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          {avatar && (
+            <Image
+              src={avatar}
+              alt={name}
+              width={192}
+              height={192}
+              className="h-40 w-40 rounded-2xl border border-gray-200 object-cover shadow-sm dark:border-gray-800"
+            />
+          )}
+          <div className="mt-5 flex items-center gap-2">
+            <SocialIcon kind="mail" href={email ? `mailto:${email}` : undefined} />
+            <SocialIcon kind="github" href={github} />
+            <SocialIcon kind="linkedin" href={linkedin} />
+            <SocialIcon kind="telegram" href={telegram} />
           </div>
-          <div className="prose dark:prose-invert max-w-none pt-8 pb-8 xl:col-span-2">
-            {children}
-          </div>
+          {email && (
+            <Link
+              href={`mailto:${email}`}
+              className="bg-primary-600 hover:bg-primary-700 dark:hover:bg-primary-500 mt-6 inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-semibold text-white shadow-sm transition"
+            >
+              Get in touch
+            </Link>
+          )}
+        </aside>
+
+        <div className="prose prose-gray prose-base sm:prose-lg dark:prose-invert max-w-[70ch]">
+          {children}
         </div>
       </div>
-    </>
+    </div>
   )
 }
