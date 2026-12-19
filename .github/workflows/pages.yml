@@ -84,16 +84,12 @@ jobs:
         env:
           EXPORT: '1'
           UNOPTIMIZED: '1'
-          # User site (repo name == <owner>.github.io) is served at the domain
-          # root, so configure-pages reports base_path "" and Next.js gets no
-          # basePath. For a project site this would be "/<repo>".
           BASE_PATH: ${{ steps.configurepages.outputs.base_path }}
+          NEXT_PUBLIC_GISCUS_REPO: "${{ secrets.NEXT_PUBLIC_GISCUS_REPO }}"
+          NEXT_PUBLIC_GISCUS_REPOSITORY_ID: ${{ secrets.NEXT_PUBLIC_GISCUS_REPOSITORY_ID }}
+          NEXT_PUBLIC_GISCUS_CATEGORY: ${{ secrets.NEXT_PUBLIC_GISCUS_CATEGORY }}
+          NEXT_PUBLIC_GISCUS_CATEGORY_ID: ${{ secrets.NEXT_PUBLIC_GISCUS_CATEGORY_ID }}
 
-      # Same static-export invariants as ci.yml. Pushes to main do not run CI,
-      # so re-check here before a build can be deployed. See
-      # scripts/verify-export.mjs (required files, no API route, CSP ordering,
-      # no dead analytics/remote scripts, resolvable links, published-only
-      # search index, populated RSS/sitemap).
       - name: Verify static export output
         run: node scripts/verify-export.mjs
 
