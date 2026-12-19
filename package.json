@@ -1,6 +1,6 @@
 {
   "name": "samreachyan-github-io",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "engines": {
     "node": ">=22",
@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && node ./scripts/postbuild.mjs",
-    "build:pages": "cross-env EXPORT=1 UNOPTIMIZED=1 next build && cross-env EXPORT=1 UNOPTIMIZED=1 node ./scripts/postbuild.mjs",
+    "build:pages": "cross-env EXPORT=1 UNOPTIMIZED=1 NODE_ENV=production next build && cross-env EXPORT=1 UNOPTIMIZED=1 NODE_ENV=production node ./scripts/postbuild.mjs",
     "start": "node ./scripts/start-server.mjs",
     "lint": "next lint --dir app --dir components --dir layouts --dir lib --dir scripts",
     "typecheck": "npm run contentlayer:build && tsc --noEmit",
