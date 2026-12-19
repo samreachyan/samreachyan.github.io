@@ -33,7 +33,10 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-src 'none'",
+  // giscus.app is the only third-party frame on the site (article comments);
+  // its widget code is bundled locally (@giscus/react), it only opens an
+  // iframe to this origin, so no other directive needs relaxing.
+  'frame-src https://giscus.app',
 ].join('; ')
 
 // Response headers only take effect when Next.js serves the site itself

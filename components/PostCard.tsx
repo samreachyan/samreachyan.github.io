@@ -5,6 +5,7 @@ import Link from '@/components/Link'
 import Tag from '@/components/Tag'
 import siteMetadata from '@/data/siteMetadata'
 import { plainText } from 'lib/plainText'
+import BookmarkButton from '@/components/BookmarkButton'
 
 interface Props {
   post: CoreContent<Blog>
@@ -18,9 +19,10 @@ export default function PostCard({ post, className = '' }: Props) {
 
   return (
     <article
-      className={`group hover:border-primary-200 focus-within:border-primary-300 dark:hover:border-primary-900 flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-xs transition duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-gray-800 dark:bg-gray-900/40 dark:hover:shadow-none ${className}`}
+      className={`group hover:border-primary-200 focus-within:border-primary-300 dark:hover:border-primary-900 relative flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-xs transition duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-gray-800 dark:bg-gray-900/40 dark:hover:shadow-none ${className}`}
     >
-      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold tracking-[0.12em] text-gray-500 uppercase dark:text-gray-400">
+      <BookmarkButton path={path} variant="card" />
+      <div className="flex flex-wrap items-center gap-2 pr-9 text-[11px] font-semibold tracking-[0.12em] text-gray-500 uppercase dark:text-gray-400">
         <time dateTime={date} suppressHydrationWarning>
           {formatDate(date, siteMetadata.locale)}
         </time>
